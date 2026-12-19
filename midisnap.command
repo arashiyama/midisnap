@@ -8,6 +8,7 @@ if [ $# -eq 0 ]; then
   [ -f "$LAST" ] && [ -d "$(cat "$LAST")" ] && START="$(cat "$LAST")"
   DIR="$(osascript - "$START" <<'OSA'
 on run argv
+  activate
   POSIX path of (choose folder with prompt "Choose a folder of MIDI files" default location (POSIX file (item 1 of argv)))
 end run
 OSA

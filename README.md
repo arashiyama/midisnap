@@ -12,6 +12,8 @@ tag it so you can find it again.
   detected labels such as `7th chords`, `diatonic` or `2-chord vamp`.
 - **Tag it:** your own tags, favourites and a free-text note per file, with bulk tagging
   and CSV export.
+- **Animate it:** turn a file's block chords into an ostinato or arpeggio, hear it straight
+  away, and save the result as a new MIDI file.
 
 ## Requirements
 
@@ -49,6 +51,34 @@ It remembers the last folder in `~/.midisnap-library`.
 
 Clicking the piano roll plays from that point. Search matches file names, chords, Roman
 numerals, keys, detected labels, your tags and your notes; every word must match.
+
+## Ostinato generator
+
+Chord-pack files are usually one held chord per bar. The Ostinato row above the piano roll
+re-plays each chord's own notes as a moving part. Three choices are independent, so they
+combine freely:
+
+| Control | Options |
+|---|---|
+| Note order | Up, Down, Up / Down, Up & Down (repeat ends), Alberti, Low pedal, High pedal, Octaves, Converge, Diverge, Leap, Rollercoaster, Grab, Collapser, Ba-Boom, Random, Block chords (rhythm only) |
+| Rhythm | Straight, Off-beats, Gallop, Tresillo 3-3-2, Habanera, Cinquillo, Zarjazz (3-3-3-3-4), Son clave 3-2 |
+| Step length | 1/4, 1/8, 1/8 triplet, 1/16, 1/16 triplet |
+| Notes used | Chord notes only, Chord + octave, 2 octaves, 3 octaves |
+| Length | How much of each step a note fills |
+
+How it behaves:
+
+- Patterns index the chord's notes from lowest to highest as they are voiced in the file,
+  so four- and five-note voicings work the same way as triads.
+- The pattern restarts at every chord change.
+- In a rhythm, a rest does not use up a note: the next sounding step plays the next note.
+- The first step of a bar is accented, other beats are medium, off-beats are soft.
+- Random is repeatable: the same file and settings always give the same notes.
+
+**Save MIDI** downloads the ostinato as a standard MIDI file (format 0, 480 ticks per
+quarter note) named after the source file and the settings. If the source file changes
+tempo, the saved file uses its first tempo throughout. Files in which no chords are
+detected (melodies, drums) cannot be used as a source.
 
 ## Where your data lives
 
