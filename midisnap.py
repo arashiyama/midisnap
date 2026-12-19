@@ -15,14 +15,17 @@ import io
 import json
 import math
 import os
+import base64
+import collections
 import re
+import secrets
 import struct
 import sys
 import threading
 import unicodedata
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TAGS_FILE = "midisnap-tags.json"
@@ -642,6 +645,12 @@ class Library:
 
 
 LIB = None
+STASH = collections.OrderedDict()  # token -> (file name, bytes): generated files waiting to be dragged out
+STASH_LOCK = threading.Lock()
+
+
+def _midi_headers(name):
+    return {"Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe="")}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -688,6 +697,20 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     out["err"] = str(e)
                 return self._send(200, out)
+            if u.path == "/api/raw":
+                fid = int(parse_qs(u.query).get("id", ["-1"])[0])
+                if not 0 <= fid < len(LIB.files):
+                    return self._send(404, {"error": "no such file"})
+                item = LIB.files[fid]
+                with open(os.path.join(LIB.root, item["rel"]), "rb") as f:
+                    data = f.read(MAX_FILE_BYTES)
+                return self._send(200, data, "audio/midi", _midi_headers(os.path.basename(item["rel"])))
+            if u.path.startswith("/api/stash/"):
+                with STASH_LOCK:
+                    hit = STASH.get(u.path.split("/")[3])
+                if not hit:
+                    return self._send(404, {"error": "expired"})
+                return self._send(200, hit[1], "audio/midi", _midi_headers(hit[0]))
             if u.path == "/api/export.csv":
                 buf = io.StringIO()
                 w = csv.writer(buf)
@@ -719,6 +742,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(404, {"error": "no such file"})
                 return self._send(200, LIB.set_meta(fid, body.get("tags", []), body.get("note", ""),
                                                     body.get("fav", False)))
+            if self.path == "/api/stash":
+                data = base64.b64decode(body.get("data", ""))
+                if data[:4] != b"MThd" or len(data) > 1_000_000:
+                    return self._send(400, {"error": "not a MIDI file"})
+                name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "-", str(body.get("name", "ostinato")))[:150] + ".mid"
+                token = secrets.token_urlsafe(12)
+                with STASH_LOCK:
+                    STASH[token] = (name, data)
+                    while len(STASH) > 32:
+                        STASH.popitem(last=False)
+                return self._send(200, {"url": "/api/stash/%s/%s" % (token, quote(name, safe="")), "name": name})
             if self.path == "/api/bulk":
                 ids = [int(i) for i in body.get("ids", []) if 0 <= int(i) < len(LIB.files)]
                 return self._send(200, {"changed": LIB.bulk_add(ids, body.get("add", []))})

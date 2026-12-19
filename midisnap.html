@@ -60,6 +60,9 @@ h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)
 .chip.on kbd{color:var(--accent-ink);border-color:var(--accent-ink)}
 .chip .x{color:var(--dim);font-size:15px;line-height:1}
 .chip .x:hover{color:var(--bad)}
+#drag{cursor:grab;user-select:none;-webkit-user-select:none;padding:5px 12px}
+#drag:active{cursor:grabbing}
+#drag.wait{opacity:.5}
 #taginput{width:220px}
 textarea{width:100%;min-height:60px;resize:vertical}
 .err{color:var(--bad)}
@@ -97,7 +100,7 @@ textarea{width:100%;min-height:60px;resize:vertical}
 <script>
 "use strict";
 const ROW = 52;
-const S = { lib: [], view: [], sel: -1, d: null, gen: null, quick: [], loadSeq: 0 };
+const S = { lib: [], view: [], sel: -1, d: null, gen: null, stash: null, quick: [], loadSeq: 0 };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const prefs = JSON.parse(localStorage.getItem("midisnap") || "{}");
@@ -187,6 +190,7 @@ function renderPanel() {
       <button class="primary" id="bsample">▶ Sample</button>
       <button id="bfull">▶ Whole file</button>
       <button id="bstop">■ Stop</button>
+      <span id="drag" class="chip" draggable="true" title="Drag this into your DAW, the Finder or the desktop (Chrome and Edge)">⠿ Drag MIDI</span>
       <select id="slen" title="Sample length">${[2, 4, 8, 16].map(n => `<option value="${n}"${pref("bars", 4) == n ? " selected" : ""}>${n} bars</option>`).join("")}</select>
       <select id="sound" title="Sound">${Object.keys(SOUNDS).map(n => `<option${pref("sound", "Keys") === n ? " selected" : ""}>${n}</option>`).join("")}</select>
       <label class="chk">vol <input type="range" id="vol" min="0" max="1" step="0.01" value="${pref("vol", 0.7)}" style="width:90px"></label>
@@ -237,6 +241,15 @@ function renderPanel() {
     if (S.gen || id === "o_order") playSample();
   };
   $("o_save").onclick = saveOstinato;
+  $("drag").ondragstart = e => {
+    const f = dragFile();
+    if (!f) { e.preventDefault(); toast("Still preparing the file, try again"); return; }
+    const url = location.origin + f.url;
+    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("DownloadURL", "audio/midi:" + f.name.replace(/:/g, "-") + ":" + url);
+    e.dataTransfer.setData("text/uri-list", url);
+    e.dataTransfer.setData("text/plain", url);
+  };
   $("bsample").onclick = playSample;
   $("bfull").onclick = () => play(0, S.d.dur);
   $("bstop").onclick = stop;
@@ -409,6 +422,7 @@ function regen() {
   $("o_order").disabled = !can;
   for (const id of ["o_rhythm", "o_rate", "o_span", "o_gate", "o_save"]) $(id).disabled = !S.gen;
   $("o_span").disabled = !S.gen || o.order === "block" || ["octaves", "alberti", "grab", "baboom"].includes(o.order);
+  stashOstinato();
   $("o_msg").textContent = !can ? "No chords in this file to build from" : S.gen ? S.gen.length + " notes" + (d.tempo_changes ? " · tempo changes are flattened in the saved file" : "") : "";
 }
 
@@ -431,14 +445,39 @@ function buildMidi(notes, d, title) {
   const u32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
   return new Uint8Array([0x4D, 0x54, 0x68, 0x64, ...u32(6), 0, 0, 0, 1, DIV >> 8, DIV & 255, 0x4D, 0x54, 0x72, 0x6B, ...u32(trk.length), ...trk]);
 }
-function saveOstinato() {
+// What a drag carries: the ostinato when one is switched on, otherwise the file as written.
+function dragFile() {
+  const d = S.d; if (!d || d.err) return null;
+  if (!S.gen) return { url: "/api/raw?id=" + d.id, name: d._f.rel.split("/").pop() };
+  return S.stash && S.stash.gen === S.gen ? S.stash : null;
+}
+function stashOstinato() {
+  clearTimeout(stashOstinato.t);
+  S.stash = null;
+  if ($("drag")) $("drag").classList.toggle("wait", !!S.gen);
   if (!S.gen) return;
+  const gen = S.gen;
+  stashOstinato.t = setTimeout(async () => {
+    try {
+      const f = ostinatoFile(); let bin = "";
+      for (let i = 0; i < f.bytes.length; i += 8192) bin += String.fromCharCode.apply(null, f.bytes.subarray(i, i + 8192));
+      const r = await api("/api/stash", { name: f.title, data: btoa(bin) });
+      if (S.gen === gen) { S.stash = { url: r.url, name: r.name, gen }; if ($("drag")) $("drag").classList.remove("wait"); }
+    } catch (e) { /* dragging just stays unavailable; Save MIDI still works */ }
+  }, 120);
+}
+function ostinatoFile() {
   const d = S.d, o = ostOpts();
   const label = [ORDERS[o.order][0].replace(/ \(.*\)/, ""), o.rhythm === "straight" ? "" : RHYTHMS[o.rhythm][0], RATES[o.rate][0].replace("/", "-")].filter(Boolean).join(" ");
-  const title = d._f.name + " - " + label;
+  const title = (d._f.name + " - " + label).replace(/[\\/:*?"<>|]+/g, "-");
+  return { title, bytes: buildMidi(S.gen, d, title) };
+}
+function saveOstinato() {
+  if (!S.gen) return;
+  const f = ostinatoFile();
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([buildMidi(S.gen, d, title)], { type: "audio/midi" }));
-  a.download = title.replace(/[\\/:*?"<>|]+/g, "-") + ".mid";
+  a.href = URL.createObjectURL(new Blob([f.bytes], { type: "audio/midi" }));
+  a.download = f.title + ".mid";
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }

@@ -80,6 +80,15 @@ quarter note) named after the source file and the settings. If the source file c
 tempo, the saved file uses its first tempo throughout. Files in which no chords are
 detected (melodies, drums) cannot be used as a source.
 
+## Dragging MIDI out
+
+The **⠿ Drag MIDI** handle next to the play buttons can be dragged to the Finder, the
+desktop or a DAW. It carries the ostinato when one is switched on, and the original file
+otherwise. This relies on a Chrome and Edge feature for dragging downloads out of a page;
+Safari and Firefox do not support it, so use **Save MIDI** there. Whether a particular DAW
+accepts the drop directly depends on the DAW; dropping on the Finder or desktop first always
+works where the handle does.
+
 ## Where your data lives
 
 midisnap never modifies your MIDI files. Tags, notes and favourites are written to a single
