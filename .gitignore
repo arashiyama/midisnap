@@ -1,0 +1,10 @@
+# Your library and your tags are data, not part of the program
+midisnap-tags.json
+midisnap-tags.json.tmp
+*.mid
+*.midi
+
+# Python / macOS
+__pycache__/
+*.pyc
+.DS_Store

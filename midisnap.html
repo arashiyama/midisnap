@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>midisnap</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --bg:#13151a; --panel:#1b1e25; --panel2:#232730; --line:#2e333e; --text:#e8eaf0; --dim:#9aa1b1;
+  --accent:#f0b24a; --accent-ink:#1b1305; --note:#6fb6ff; --good:#7bd88f; --bad:#ff8a80;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  display:grid;grid-template-rows:auto 1fr;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0 8px 0 0;letter-spacing:.02em}
+header h1 span{color:var(--accent)}
+input[type=search],input[type=text],select,textarea{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 9px;outline:none}
+input:focus,select:focus,textarea:focus,button:focus-visible{border-color:var(--accent);outline:none}
+#q{flex:1 1 240px;min-width:160px}
+label.chk{display:inline-flex;gap:5px;align-items:center;color:var(--dim);white-space:nowrap;cursor:pointer}
+button,a.btn{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 11px;cursor:pointer;color:inherit;text-decoration:none;white-space:nowrap}
+button:hover,a.btn:hover{border-color:var(--dim)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+#count{color:var(--dim);white-space:nowrap}
+main{display:grid;grid-template-columns:minmax(280px,380px) 1fr;min-height:0}
+#list{overflow:auto;border-right:1px solid var(--line);position:relative}
+#rows{position:absolute;left:0;right:0;top:0}
+.row{height:52px;padding:7px 12px;border-bottom:1px solid #20242c;cursor:pointer;overflow:hidden}
+.row:hover{background:#1a1d24}
+.row.sel{background:#2a2414;box-shadow:inset 3px 0 0 var(--accent)}
+.row .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .sub{color:var(--dim);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .sub b{color:var(--accent);font-weight:500}
+#panel{overflow:auto;padding:18px 22px 40px}
+#empty{color:var(--dim);margin-top:15vh;text-align:center}
+h2{font-size:20px;margin:0 0 2px}
+.path{color:var(--dim);font-size:12px;word-break:break-all}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 10px}
+.bar .sp{flex:1}
+#roll{width:100%;height:230px;display:block;background:#0e1014;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+#chords{display:flex;margin:8px 0 4px;border-radius:8px;overflow:hidden;border:1px solid var(--line);min-height:50px;position:relative}
+.ch{position:absolute;top:0;bottom:0;padding:5px 6px;border-right:1px solid var(--bg);background:var(--panel2);overflow:hidden;white-space:nowrap}
+.ch b{display:block;font-size:14px}
+.ch i{font-style:normal;color:var(--accent);font-size:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:14px 0}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.stat small{display:block;color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.stat span{font-size:15px}
+.stat em{font-style:normal;color:var(--dim);font-size:12px}
+h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:18px 0 6px;font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;background:var(--panel);cursor:pointer;white-space:nowrap}
+.chip.auto{color:var(--dim)}
+.chip.mine{background:#2a2414;border-color:#6a5220;color:#ffd58a}
+.chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chip kbd{font:11px ui-monospace,Menlo,monospace;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.chip.on kbd{color:var(--accent-ink);border-color:var(--accent-ink)}
+.chip .x{color:var(--dim);font-size:15px;line-height:1}
+.chip .x:hover{color:var(--bad)}
+#taginput{width:220px}
+textarea{width:100%;min-height:60px;resize:vertical}
+.err{color:var(--bad)}
+.help{color:var(--dim);font-size:12px;margin-top:22px}
+.help kbd{font:11px ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--text)}
+#fav{font-size:18px;padding:2px 9px}
+#fav.on{color:var(--accent);border-color:var(--accent)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:8px 14px;border-radius:8px;display:none}
+@media (max-width:760px){main{grid-template-columns:1fr;grid-template-rows:38vh 1fr}#list{border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>midi<span>snap</span></h1>
+  <input id="q" type="search" placeholder="Search name, chords, key, tags…  ( / )" autocomplete="off">
+  <select id="pack" title="Pack"></select>
+  <select id="key" title="Key"></select>
+  <label class="chk"><input type="checkbox" id="untagged"> untagged</label>
+  <label class="chk"><input type="checkbox" id="favonly"> ★ only</label>
+  <span id="count"></span>
+  <button id="bulk" title="Add a tag to every file in the current list">Tag all shown…</button>
+  <a class="btn" href="/api/export.csv" title="Download everything as a spreadsheet">Export CSV</a>
+</header>
+<main>
+  <div id="list" tabindex="-1"><div id="spacer"></div><div id="rows"></div></div>
+  <div id="panel"><div id="empty">Loading library…</div></div>
+</main>
+<div id="toast"></div>
+<datalist id="alltags"></datalist>
+<script>
+"use strict";
+const ROW = 52;
+const S = { lib: [], view: [], sel: -1, d: null, quick: [], loadSeq: 0 };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const prefs = JSON.parse(localStorage.getItem("midisnap") || "{}");
+const pref = (k, dflt) => (k in prefs ? prefs[k] : dflt);
+const setPref = (k, v) => { prefs[k] = v; localStorage.setItem("midisnap", JSON.stringify(prefs)); };
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json", "X-MidiSnap": "1" }, body: JSON.stringify(body) } : {});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 2200); }
+
+/* ---------- library list ---------- */
+function hay(f) {
+  return [f.rel, f.key, f.sig, f.chords.join(" "), f.roman.join(" "), f.auto.join(" "), f.tags.join(" "), f.note, f.fav ? "favorite" : ""].join(" \n ").toLowerCase();
+}
+function rebuildMeta() {
+  const counts = new Map();
+  for (const f of S.lib) for (const t of f.tags) counts.set(t, (counts.get(t) || 0) + 1);
+  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  S.quick = sorted.slice(0, 9).map(e => e[0]);
+  $("alltags").innerHTML = sorted.map(e => `<option value="${esc(e[0])}">`).join("");
+}
+function applyFilter(keepSel) {
+  const toks = $("q").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const pack = $("pack").value, key = $("key").value, un = $("untagged").checked, fav = $("favonly").checked;
+  const cur = S.sel >= 0 ? S.view[S.sel] : null;
+  S.view = S.lib.filter(f => (!pack || f.pack === pack) && (!key || f.key === key) && (!un || !f.tags.length) && (!fav || f.fav) && toks.every(t => f._hay.includes(t)));
+  $("count").textContent = S.view.length === S.lib.length ? `${S.lib.length} files` : `${S.view.length} of ${S.lib.length}`;
+  $("spacer").style.height = S.view.length * ROW + "px";
+  S.sel = keepSel && cur ? S.view.indexOf(cur) : -1;
+  renderRows();
+}
+function renderRows() {
+  const list = $("list"), top = list.scrollTop, h = list.clientHeight;
+  const a = Math.max(0, Math.floor(top / ROW) - 4), b = Math.min(S.view.length, Math.ceil((top + h) / ROW) + 4);
+  let html = "";
+  for (let i = a; i < b; i++) {
+    const f = S.view[i];
+    const where = [f.pack, f.sub].filter(Boolean).join(" / ");
+    const bits = [where, f.key, f.bars ? f.bars + " bars" : ""].filter(Boolean).map(esc).join(" · ");
+    const tags = f.tags.length ? ` · <b>${esc(f.tags.join(", "))}</b>` : "";
+    html += `<div class="row${i === S.sel ? " sel" : ""}" data-i="${i}"><div class="nm">${f.fav ? "★ " : ""}${esc(f.name)}</div><div class="sub">${bits}${tags}</div></div>`;
+  }
+  const rows = $("rows");
+  rows.style.transform = `translateY(${a * ROW}px)`;
+  rows.innerHTML = html;
+}
+function select(i, opts) {
+  if (i < 0 || i >= S.view.length) return;
+  S.sel = i;
+  const list = $("list"), y = i * ROW;
+  if (y < list.scrollTop) list.scrollTop = y;
+  else if (y + ROW > list.scrollTop + list.clientHeight) list.scrollTop = y + ROW - list.clientHeight;
+  renderRows();
+  loadDetail(S.view[i], opts);
+}
+
+/* ---------- detail panel ---------- */
+async function loadDetail(f, opts) {
+  stop();
+  const seq = ++S.loadSeq;
+  let d;
+  try { d = await api("/api/file?id=" + f.id); } catch (e) { d = Object.assign({}, f, { err: e.message }); }
+  if (seq !== S.loadSeq) return;
+  S.d = d; d._f = f;
+  renderPanel();
+  if (pref("autoplay", true) && !(opts && opts.silent) && !d.err && d.notelist && d.notelist.length) playSample();
+}
+function fmtTime(s) { const m = Math.floor(s / 60); return m + ":" + String(Math.floor(s % 60)).padStart(2, "0"); }
+function renderPanel() {
+  const d = S.d, f = d._f;
+  if (d.err) {
+    $("panel").innerHTML = `<h2>${esc(f.name)}</h2><div class="path">${esc(f.rel)}</div><p class="err">Could not read this file: ${esc(d.err)}</p>`;
+    return;
+  }
+  const stat = (k, v, extra) => `<div class="stat"><small>${k}</small><span>${esc(v)}</span>${extra ? ` <em>${esc(extra)}</em>` : ""}</div>`;
+  const conf = d.keysrc === "notes" ? (d.conf >= 0.6 ? "confident" : d.conf >= 0.25 ? "likely" : "a guess") : "per folder";
+  $("panel").innerHTML = `
+    <div class="bar" style="margin-top:0">
+      <div style="flex:1;min-width:0"><h2>${esc(f.name)}</h2><div class="path">${esc(f.rel)}</div></div>
+      <button id="fav" class="${f.fav ? "on" : ""}" title="Favourite (F)">${f.fav ? "★" : "☆"}</button>
+    </div>
+    <div class="bar">
+      <button class="primary" id="bsample">▶ Sample</button>
+      <button id="bfull">▶ Whole file</button>
+      <button id="bstop">■ Stop</button>
+      <select id="slen" title="Sample length">${[2, 4, 8, 16].map(n => `<option value="${n}"${pref("bars", 4) == n ? " selected" : ""}>${n} bars</option>`).join("")}</select>
+      <select id="sound" title="Sound">${Object.keys(SOUNDS).map(n => `<option${pref("sound", "Keys") === n ? " selected" : ""}>${n}</option>`).join("")}</select>
+      <label class="chk">vol <input type="range" id="vol" min="0" max="1" step="0.01" value="${pref("vol", 0.7)}" style="width:90px"></label>
+      <span class="sp"></span>
+      <label class="chk"><input type="checkbox" id="auto"${pref("autoplay", true) ? " checked" : ""}> play on select</label>
+    </div>
+    <canvas id="roll"></canvas>
+    <div id="chords"></div>
+    <div class="stats">
+      ${stat("Key", d.key || "–", d.key ? conf : "")}
+      ${stat("Tempo", d.notes ? d.bpm + " bpm" : "–", d.tempo_changes ? "changes" : "")}
+      ${stat("Time", d.sig)}
+      ${stat("Length", d.bars + (d.bars === 1 ? " bar" : " bars"), fmtTime(d.dur))}
+      ${stat("Notes", d.notes, d.drums ? d.drums + " drum (muted)" : "")}
+      ${stat("Range", d.rangename || "–")}
+      ${stat("Max voices", d.poly)}
+      ${d.tracks && d.tracks.length ? stat("Track", d.tracks.join(", ")) : ""}
+    </div>
+    <h3>Progression</h3>
+    <div>${d.chordlist.length ? esc(d.chordlist.map(c => c.name).join("  –  ")) : "<span class='path'>No chords found (melody or drums only).</span>"}</div>
+    <div class="path" style="font-size:13px">${esc(d.chordlist.map(c => c.roman).filter(Boolean).join(" – "))}</div>
+    <h3>Detected <span style="text-transform:none;letter-spacing:0">(click to search · double-click to keep as your tag)</span></h3>
+    <div class="chips" id="autochips">${d.auto.map(t => `<span class="chip auto" data-t="${esc(t)}">${esc(t)}</span>`).join("")}</div>
+    <h3>Your tags</h3>
+    <div class="chips" id="mine"></div>
+    <div class="chips" id="quick" style="margin-top:8px"></div>
+    <h3>Note</h3>
+    <textarea id="note" placeholder="Anything worth remembering about this one…">${esc(f.note)}</textarea>
+    <div class="help"><kbd>↑</kbd> <kbd>↓</kbd> previous / next · <kbd>Space</kbd> play / stop sample · <kbd>Enter</kbd> whole file · <kbd>T</kbd> type a tag · <kbd>1</kbd>–<kbd>9</kbd> toggle quick tags · <kbd>F</kbd> favourite · <kbd>/</kbd> search · click the piano roll to play from there</div>`;
+  renderTags();
+  drawRoll();
+  layoutChords();
+  $("bsample").onclick = playSample;
+  $("bfull").onclick = () => play(0, S.d.dur);
+  $("bstop").onclick = stop;
+  $("slen").onchange = e => { setPref("bars", +e.target.value); drawRoll(); };
+  $("sound").onchange = e => setPref("sound", e.target.value);
+  $("vol").oninput = e => { setPref("vol", +e.target.value); if (master) master.gain.value = +e.target.value; };
+  $("auto").onchange = e => setPref("autoplay", e.target.checked);
+  $("fav").onclick = toggleFav;
+  $("note").onchange = e => { f.note = e.target.value; save(); };
+  $("roll").onclick = e => { const r = e.target.getBoundingClientRect(); play(Math.max(0, (e.clientX - r.left) / r.width * rollSpan()), S.d.dur); };
+  $("autochips").onclick = e => { const t = e.target.closest(".chip"); if (t) { $("q").value = t.dataset.t.toLowerCase(); applyFilter(true); } };
+  $("autochips").ondblclick = e => { const t = e.target.closest(".chip"); if (t) addTag(t.dataset.t); };
+}
+function renderTags() {
+  const f = S.d._f;
+  $("mine").innerHTML = f.tags.map(t => `<span class="chip mine" data-t="${esc(t)}">${esc(t)} <span class="x" title="Remove">×</span></span>`).join("") +
+    `<input id="taginput" type="text" list="alltags" placeholder="Add a tag, press Enter" autocomplete="off">`;
+  $("quick").innerHTML = S.quick.length ? S.quick.map((t, i) => `<span class="chip${f.tags.includes(t) ? " on" : ""}" data-t="${esc(t)}"><kbd>${i + 1}</kbd>${esc(t)}</span>`).join("") : "";
+  $("mine").onclick = e => { if (e.target.classList.contains("x")) removeTag(e.target.parentNode.dataset.t); };
+  $("quick").onclick = e => { const c = e.target.closest(".chip"); if (c) toggleTag(c.dataset.t); };
+  $("taginput").onkeydown = e => {
+    if (e.key === "Enter") { e.target.value.split(",").map(s => s.trim()).filter(Boolean).forEach(t => addTag(t, true)); save(); setTimeout(() => $("taginput").focus()); }
+    else if (e.key === "Escape") e.target.blur();
+    else if (e.key === "Backspace" && !e.target.value && f.tags.length) removeTag(f.tags[f.tags.length - 1]);
+  };
+}
+function addTag(t, defer) {
+  const f = S.d._f; t = t.trim();
+  if (!t || f.tags.some(x => x.toLowerCase() === t.toLowerCase())) return;
+  f.tags.push(t); if (!defer) save();
+}
+function removeTag(t) { const f = S.d._f; f.tags = f.tags.filter(x => x !== t); save(); }
+function toggleTag(t) { const f = S.d._f; f.tags.includes(t) ? removeTag(t) : addTag(t); }
+function toggleFav() { const f = S.d._f; f.fav = !f.fav; $("fav").className = f.fav ? "on" : ""; $("fav").textContent = f.fav ? "★" : "☆"; save(); }
+async function save() {
+  const f = S.d._f, quickBefore = S.quick.join("\n");
+  try {
+    const r = await api("/api/tags", { id: f.id, tags: f.tags, note: f.note, fav: f.fav });
+    f.tags = r.tags; f.note = r.note; f.fav = r.fav;
+  } catch (e) { toast("Could not save: " + e.message); }
+  f._hay = hay(f);
+  rebuildMeta();
+  if (S.d && S.d._f === f) { const had = document.activeElement && document.activeElement.id === "taginput"; renderTags(); if (had) $("taginput").focus(); }
+  renderRows();
+}
+
+/* ---------- piano roll ---------- */
+function rollSpan() { const d = S.d; return Math.max(d.dur, d.barsec.length ? d.barsec[d.barsec.length - 1] : 0, 0.5); }
+function sampleRange() {
+  const d = S.d, n = +pref("bars", 4), bs = d.barsec;
+  let i = 0; while (i + 1 < bs.length && bs[i + 1] <= d.first + 1e-6) i++;
+  const from = bs.length ? bs[i] : 0;
+  let to = bs.length > i + n ? bs[i + n] : d.dur;
+  to = Math.min(Math.max(to, from + 0.5), from + 30, Math.max(d.dur, from + 0.5));
+  return [from, to];
+}
+function drawRoll(head) {
+  const c = $("roll"); if (!c || !S.d || S.d.err) return;
+  const d = S.d, dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== W * dpr || c.height !== H * dpr) { c.width = W * dpr; c.height = H * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const span = rollSpan(), x = t => t / span * W;
+  const [sf, st] = sampleRange();
+  g.fillStyle = "rgba(240,178,74,.07)"; g.fillRect(x(sf), 0, x(st) - x(sf), H);
+  g.strokeStyle = "#252a33"; g.lineWidth = 1; g.fillStyle = "#59606f"; g.font = "10px -apple-system,sans-serif";
+  const every = Math.max(1, Math.ceil(d.barsec.length / (W / 34)));
+  d.barsec.forEach((t, i) => { const X = Math.round(x(t)) + .5; g.beginPath(); g.moveTo(X, 0); g.lineTo(X, H); g.stroke(); if (i % every === 0 && i < d.barsec.length - 1) g.fillText(i + 1, X + 3, 11); });
+  const ns = d.notelist.filter(n => n[4] !== 9);
+  if (ns.length) {
+    let lo = d.range[0] - 2, hi = d.range[1] + 2; if (hi - lo < 14) { const m = (hi + lo) / 2; lo = m - 7; hi = m + 7; }
+    const rh = (H - 18) / (hi - lo + 1);
+    for (const n of ns) {
+      const on = head != null && head >= n[0] && head < n[0] + n[1];
+      g.fillStyle = on ? "#f0b24a" : `rgba(111,182,255,${0.45 + 0.55 * n[3] / 127})`;
+      g.fillRect(x(n[0]), 16 + (hi - n[2]) * rh, Math.max(1.5, x(n[1]) - 1), Math.max(1.5, rh - 1));
+    }
+  }
+  if (head != null) { g.fillStyle = "#f0b24a"; g.fillRect(x(head), 0, 1.5, H); }
+}
+function layoutChords() {
+  const d = S.d, span = rollSpan(), box = $("chords");
+  box.innerHTML = d.chordlist.map(c => `<div class="ch" title="${esc(c.name + (c.roman ? "  (" + c.roman + ")" : ""))}" style="left:${c.t0 / span * 100}%;width:${(c.t1 - c.t0) / span * 100}%"><b>${esc(c.name)}</b><i>${esc(c.roman)}</i></div>`).join("");
+  box.style.display = d.chordlist.length ? "" : "none";
+}
+
+/* ---------- playback ---------- */
+const SOUNDS = {
+  Keys:  { a: "triangle", b: "sine", bOct: 2, bGain: .22, cut: 5, atk: .006, dec: .35, sus: .45, rel: .12 },
+  Pad:   { a: "sawtooth", b: "sawtooth", bOct: 1.005, bGain: .8, cut: 2.2, atk: .09, dec: .6, sus: .8, rel: .3 },
+  Pluck: { a: "sawtooth", b: "square", bOct: 2, bGain: .12, cut: 3.5, atk: .003, dec: .12, sus: .12, rel: .08 },
+  Organ: { a: "sine", b: "sine", bOct: 2, bGain: .5, cut: 8, atk: .01, dec: .05, sus: .95, rel: .05 },
+};
+let ctx = null, master = null, cur = null;
+function audio() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    master = ctx.createGain(); master.gain.value = +pref("vol", 0.7);
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 6;
+    master.connect(comp); comp.connect(ctx.destination);
+  }
+  if (ctx.state === "suspended") ctx.resume();
+}
+function voice(bus, when, dur, pitch, vel, snd) {
+  const f = 440 * Math.pow(2, (pitch - 69) / 12), peak = 0.05 + 0.2 * Math.pow(vel / 127, 1.5);
+  const g = ctx.createGain(), lp = ctx.createBiquadFilter();
+  lp.type = "lowpass"; lp.frequency.value = Math.min(9000, Math.max(500, f * snd.cut)); lp.Q.value = .5;
+  const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g2 = ctx.createGain();
+  o1.type = snd.a; o2.type = snd.b; o1.frequency.value = f; o2.frequency.value = f * snd.bOct; g2.gain.value = snd.bGain;
+  o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g); g.connect(bus);
+  const off = when + Math.max(dur, 0.03);
+  g.gain.setValueAtTime(0, when);
+  g.gain.linearRampToValueAtTime(peak, when + snd.atk);
+  g.gain.setTargetAtTime(peak * snd.sus, when + snd.atk, snd.dec / 3);
+  g.gain.setTargetAtTime(0, off, snd.rel / 3);
+  o1.start(when); o2.start(when); o1.stop(off + snd.rel * 2 + .05); o2.stop(off + snd.rel * 2 + .05);
+}
+function play(from, to) {
+  if (!S.d || S.d.err) return;
+  stop(); audio();
+  const notes = S.d.notelist.filter(n => n[4] !== 9 && n[0] + n[1] > from + 1e-4 && n[0] < to - 1e-4);
+  const bus = ctx.createGain(); bus.connect(master);
+  const snd = SOUNDS[pref("sound", "Keys")] || SOUNDS.Keys;
+  const p = cur = { bus, from, to, t0: ctx.currentTime + 0.07, notes, i: 0 };
+  const pump = () => {
+    if (cur !== p) return;
+    const horizon = ctx.currentTime + 0.3 - p.t0 + from;
+    while (p.i < notes.length && notes[p.i][0] < horizon) {
+      const n = notes[p.i++], s = Math.max(n[0], from), e = Math.min(n[0] + n[1], to);
+      voice(bus, p.t0 + s - from, e - s, n[2], n[3], snd);
+    }
+    if (ctx.currentTime > p.t0 + (to - from) + 0.5) stop();
+  };
+  p.timer = setInterval(pump, 40); pump();
+  const frame = () => { if (cur !== p) return; drawRoll(Math.min(to, Math.max(from, from + ctx.currentTime - p.t0))); requestAnimationFrame(frame); };
+  requestAnimationFrame(frame);
+}
+function playSample() { const [a, b] = sampleRange(); play(a, b); }
+function stop() {
+  if (!cur) return;
+  const p = cur; cur = null; clearInterval(p.timer);
+  p.bus.gain.setTargetAtTime(0, ctx.currentTime, 0.012);
+  setTimeout(() => p.bus.disconnect(), 200);
+  drawRoll();
+}
+
+/* ---------- events ---------- */
+$("list").addEventListener("scroll", renderRows);
+$("rows").addEventListener("click", e => { const r = e.target.closest(".row"); if (r) select(+r.dataset.i); });
+for (const id of ["q", "pack", "key", "untagged", "favonly"]) $(id).addEventListener(id === "q" ? "input" : "change", () => applyFilter(true));
+window.addEventListener("resize", () => { renderRows(); drawRoll(); });
+$("bulk").onclick = async () => {
+  if (!S.view.length) return;
+  const t = prompt(`Add which tag to all ${S.view.length} files in the current list?`);
+  if (!t || !t.trim()) return;
+  if (S.view.length > 200 && !confirm(`This tags ${S.view.length} files with “${t.trim()}”. Continue?`)) return;
+  try {
+    await api("/api/bulk", { ids: S.view.map(f => f.id), add: [t.trim()] });
+    for (const f of S.view) { if (!f.tags.some(x => x.toLowerCase() === t.trim().toLowerCase())) f.tags.push(t.trim()); f._hay = hay(f); }
+    rebuildMeta(); renderRows(); if (S.d && !S.d.err) renderTags();
+    toast(`Tagged ${S.view.length} files`);
+  } catch (e) { toast("Could not tag: " + e.message); }
+};
+document.addEventListener("keydown", e => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "checkbox" && document.activeElement.type !== "range";
+  if (typing) { if (e.key === "Escape") document.activeElement.blur(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); select(Math.min(S.view.length - 1, S.sel + 1)); }
+  else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); select(Math.max(0, S.sel - 1)); }
+  else if (e.key === " ") { e.preventDefault(); if (cur) stop(); else if (S.d) playSample(); }
+  else if (e.key === "Enter" && S.d && !S.d.err) { e.preventDefault(); play(0, S.d.dur); }
+  else if (e.key === "/") { e.preventDefault(); $("q").focus(); $("q").select(); }
+  else if (!S.d || S.d.err) return;
+  else if (e.key === "t" || e.key === "T") { e.preventDefault(); $("taginput").focus(); }
+  else if (e.key === "f" || e.key === "F") toggleFav();
+  else if (/^[1-9]$/.test(e.key) && S.quick[+e.key - 1]) toggleTag(S.quick[+e.key - 1]);
+});
+
+(async function init() {
+  try {
+    const r = await api("/api/library");
+    S.lib = r.files; for (const f of S.lib) f._hay = hay(f);
+    document.title = "midisnap – " + r.root.split("/").pop();
+    const uniq = k => [...new Set(S.lib.map(f => f[k]).filter(Boolean))];
+    $("pack").innerHTML = `<option value="">All packs</option>` + uniq("pack").sort().map(p => `<option>${esc(p)}</option>`).join("");
+    const order = k => { const [n, m] = k.split(" "); return "C C# Db D Eb E F F# G G# Ab A Bb B".split(" ").indexOf(n) * 2 + (m === "minor" ? 1 : 0); };
+    $("key").innerHTML = `<option value="">Any key</option>` + uniq("key").sort((a, b) => order(a) - order(b)).map(p => `<option>${esc(p)}</option>`).join("");
+    rebuildMeta(); applyFilter();
+    $("panel").innerHTML = S.lib.length ? `<div id="empty">Pick a file on the left, or press <b>↓</b>.</div>` : `<div id="empty">No MIDI files found in<br>${esc(r.root)}</div>`;
+    const deep = /^#(\d+)$/.exec(location.hash), at = deep ? S.view.findIndex(f => f.id === +deep[1]) : -1;
+    if (at >= 0) select(at, { silent: true });
+  } catch (e) { $("panel").innerHTML = `<div id="empty" class="err">Could not load the library: ${esc(e.message)}</div>`; }
+})();
+</script>
+</body>
+</html>
