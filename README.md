@@ -65,6 +65,7 @@ combine freely:
 | Step length | 1/4, 1/8, 1/8 triplet, 1/16, 1/16 triplet |
 | Notes used | Chord notes only, Chord + octave, 2 octaves, 3 octaves |
 | Length | How much of each step a note fills |
+| Funky | 0 to 10 bears (see below) |
 
 How it behaves:
 
@@ -74,6 +75,23 @@ How it behaves:
 - In a rhythm, a rest does not use up a note: the next sounding step plays the next note.
 - The first step of a bar is accented, other beats are medium, off-beats are soft.
 - Random is repeatable: the same file and settings always give the same notes.
+
+### Funk is measured in bears
+
+The **funky** slider runs from 0 to 10 bears. It never changes which notes are chosen, only
+how they are placed and played, and each stage joins in at a threshold and grows from there:
+
+| From | What changes |
+|---|---|
+| 1 bear | Notes get shorter (down to 40% of their set length at 10 bears) and the downbeat gets louder while everything else gets quieter |
+| 3 bears | Weak sixteenth notes are swung, up to a 58/42 split |
+| 5 bears | Some off-beat notes become quiet ghost notes |
+| 7 bears | Some off-beat notes are left out |
+| 9 bears | Some on-beat notes are pushed a sixteenth early |
+
+Ghosts, gaps and pushes are chosen by a fixed sequence per file, so the same settings always
+give the same result, and adding bears only ever adds to what was already there. Swing needs
+a 1/16 step length; at coarser settings the bears mostly tighten and accent.
 
 **Save MIDI** downloads the ostinato as a standard MIDI file (format 0, 480 ticks per
 quarter note) named after the source file and the settings. If the source file changes

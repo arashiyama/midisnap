@@ -204,6 +204,7 @@ function renderPanel() {
       <select id="o_rate" title="Step length">${Object.keys(RATES).map(k => `<option value="${k}"${pref("o_rate", "8") === k ? " selected" : ""}>${RATES[k][0]}</option>`).join("")}</select>
       <select id="o_span" title="Which notes the pattern can use">${Object.keys(SPANS).map(k => `<option value="${k}"${pref("o_span", "oct") === k ? " selected" : ""}>${SPANS[k]}</option>`).join("")}</select>
       <label class="chk">length <input type="range" id="o_gate" min="10" max="100" step="5" value="${pref("o_gate", 90)}" style="width:80px"></label>
+      <label class="chk" title="Funk, measured in bears: shorter notes, a harder downbeat, swing, ghost notes, gaps and pushed beats">funky <input type="range" id="o_bears" min="0" max="10" step="1" value="${pref("o_bears", 0)}" style="width:80px"> <span id="o_bearsv"></span></label>
       <span class="sp"></span>
       <span id="o_msg" class="path"></span>
       <button id="o_save" title="Save the ostinato as a MIDI file">⇣ Save MIDI</button>
@@ -235,8 +236,9 @@ function renderPanel() {
   regen();
   drawRoll();
   layoutChords();
-  for (const id of ["o_order", "o_rhythm", "o_rate", "o_span", "o_gate"]) $(id).onchange = e => {
-    setPref(id, id === "o_gate" ? +e.target.value : e.target.value);
+  $("o_bears").oninput = e => { $("o_bearsv").textContent = bearsText(+e.target.value); };
+  for (const id of ["o_order", "o_rhythm", "o_rate", "o_span", "o_gate", "o_bears"]) $(id).onchange = e => {
+    setPref(id, id === "o_gate" || id === "o_bears" ? +e.target.value : e.target.value);
     regen(); drawRoll();
     if (S.gen || id === "o_order") playSample();
   };
@@ -401,17 +403,32 @@ function genOstinato(d, o) {
     const seq = order[1] ? order[1](base, pool, rng(d.id * 7919 + ci)).filter(p => p <= 127) : null;
     const bar = barAt(d, c.t0), step = bar.beat * rate, on = [];
     for (let k = 0; c.t0 + k * step < c.t1 - 1e-4; k++) if (mask[k % mask.length] === "x") on.push(k);
+    // Funk, in bears (0-10). Each stage switches on at a threshold and grows from there. The dice are
+    // rolled the same way at every setting, so adding bears only ever adds ghosts, gaps and pushes.
+    const f = (o.bears || 0) / 10, dice = rng(d.id * 104729 + ci * 31 + 7), six = bar.beat / 4;
+    const ramp = from => Math.max(0, (f - from) / (1 - from));
     on.forEach((k, j) => {
-      const t = c.t0 + k * step, next = j + 1 < on.length ? c.t0 + on[j + 1] * step : c.t1;
-      const dur = Math.max(0.03, (Math.min(next, c.t1) - t) * gate);
+      let t = c.t0 + k * step; const next = j + 1 < on.length ? c.t0 + on[j + 1] * step : c.t1;
+      let dur = Math.max(0.03, (Math.min(next, c.t1) - t) * gate * (1 - 0.6 * f));
       const pos = (t - barAt(d, t).start) / bar.beat, frac = Math.abs(pos - Math.round(pos));
-      const vel = pos < 0.02 ? 110 : frac < 0.02 ? 92 : 74;
+      const down = pos < 0.02, onBeat = frac < 0.02;
+      let vel = down ? 110 + 14 * f : (onBeat ? 92 : 74) * (1 - 0.2 * f);
+      const u1 = dice(), u2 = dice(), u3 = dice();
+      if (f > 0) {
+        const s16 = Math.round(pos * 4), onGrid = Math.abs(pos * 4 - s16) < 0.02;
+        if (!onBeat && j > 0 && u2 < ramp(0.6) * 0.25) return;                 // gap: drop a weak note
+        if (!onBeat && u1 < ramp(0.4) * 0.5) vel = 26 + 12 * u3;                // ghost note
+        if (onGrid && s16 % 2 === 1) t += ramp(0.2) * 0.16 * six;               // swing the weak sixteenths
+        if (onBeat && !down && k > 0 && u3 < ramp(0.8) * 0.25 && !(step <= six * 1.01 && on.includes(k - 1))) { t -= six; dur += six * 0.5; } // push
+      }
+      vel = Math.max(1, Math.min(127, Math.round(vel)));
       for (const p of seq ? [seq[j % seq.length]] : base) out.push([+t.toFixed(4), +dur.toFixed(4), p, vel, 0]);
     });
   });
   return out.sort((a, b) => a[0] - b[0] || a[2] - b[2]);
 }
-function ostOpts() { return { order: pref("o_order", "off"), rhythm: pref("o_rhythm", "straight"), rate: pref("o_rate", "8"), span: pref("o_span", "oct"), gate: +pref("o_gate", 90) }; }
+function ostOpts() { return { order: pref("o_order", "off"), rhythm: pref("o_rhythm", "straight"), rate: pref("o_rate", "8"), span: pref("o_span", "oct"), gate: +pref("o_gate", 90), bears: Math.max(0, Math.min(10, +pref("o_bears", 0) || 0)) }; }
+function bearsText(n) { return n + (n === 1 ? " bear" : " bears"); }
 function regen() {
   const d = S.d, o = ostOpts(), can = !!(d && !d.err && d.chordlist && d.chordlist.length);
   if (!ORDERS[o.order] || !RHYTHMS[o.rhythm] || !RATES[o.rate]) o.order = "off";
@@ -420,10 +437,11 @@ function regen() {
   if (!$("ost")) return;
   $("ost").classList.toggle("on", !!S.gen);
   $("o_order").disabled = !can;
-  for (const id of ["o_rhythm", "o_rate", "o_span", "o_gate", "o_save"]) $(id).disabled = !S.gen;
+  for (const id of ["o_rhythm", "o_rate", "o_span", "o_gate", "o_bears", "o_save"]) $(id).disabled = !S.gen;
+  $("o_bearsv").textContent = bearsText(o.bears);
   $("o_span").disabled = !S.gen || o.order === "block" || ["octaves", "alberti", "grab", "baboom"].includes(o.order);
   stashOstinato();
-  $("o_msg").textContent = !can ? "No chords in this file to build from" : S.gen ? S.gen.length + " notes" + (d.tempo_changes ? " · tempo changes are flattened in the saved file" : "") : "";
+  $("o_msg").textContent = !can ? "No chords in this file to build from" : S.gen ? S.gen.length + " notes" + (o.bears && o.rate !== "16" ? " · bears bite hardest at 1/16" : "") + (d.tempo_changes ? " · tempo changes are flattened in the saved file" : "") : "";
 }
 
 /* ---------- MIDI export ---------- */
@@ -468,7 +486,7 @@ function stashOstinato() {
 }
 function ostinatoFile() {
   const d = S.d, o = ostOpts();
-  const label = [ORDERS[o.order][0].replace(/ \(.*\)/, ""), o.rhythm === "straight" ? "" : RHYTHMS[o.rhythm][0], RATES[o.rate][0].replace("/", "-")].filter(Boolean).join(" ");
+  const label = [ORDERS[o.order][0].replace(/ \(.*\)/, ""), o.rhythm === "straight" ? "" : RHYTHMS[o.rhythm][0], RATES[o.rate][0].replace("/", "-"), o.bears ? bearsText(o.bears) : ""].filter(Boolean).join(" ");
   const title = (d._f.name + " - " + label).replace(/[\\/:*?"<>|]+/g, "-");
   return { title, bytes: buildMidi(S.gen, d, title) };
 }
