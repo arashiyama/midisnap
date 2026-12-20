@@ -439,6 +439,7 @@ def name_chords(chords, key):
         if bass is not None and bass != root and len(qual[1]) > 2:
             name += "/" + bname
         out.append(dict(t0=t0, t1=t1, name=name, roman=roman, family=qual[5], root=root,
+                        qid=qual[0], minor=qual[4], bass=root if bass is None else bass,
                         slash=bass is not None and bass != root and len(qual[1]) > 2))
     return out
 
@@ -448,6 +449,204 @@ NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 
 def pitch_name(p):
     return "%s%d" % (NOTE_NAMES[p % 12], p // 12 - 1)
+
+
+# ----------------------------------------------------------------------------
+# Auto-tagging: what the harmony and the playing are doing
+# ----------------------------------------------------------------------------
+
+_M, _m = "M", "m"
+# name, mode, chords as (semitones above the tonic, major-ish or minor-ish)
+PROGRESSIONS = [
+    ("axis progression", "major", [(0, _M), (7, _M), (9, _m), (5, _M)]),
+    ("axis progression", "minor", [(0, _m), (8, _M), (3, _M), (10, _M)]),
+    ("doo-wop changes", "major", [(0, _M), (9, _m), (5, _M), (7, _M)]),
+    ("Pachelbel", "major", [(0, _M), (7, _M), (9, _m), (4, _m), (5, _M), (0, _M), (5, _M), (7, _M)]),
+    ("royal road", "major", [(5, _M), (7, _M), (4, _m), (9, _m)]),
+    ("Andalusian cadence", "minor", [(0, _m), (10, _M), (8, _M), (7, _M)]),
+    ("aeolian vamp", "minor", [(0, _m), (10, _M), (8, _M), (10, _M)]),
+    ("ii-V-I", "major", [(2, _m), (7, _M), (0, _M)]),
+    ("ii-V-I", "minor", [(2, _m), (7, _M), (0, _m)]),
+]
+DIATONIC = {
+    "major": {(0, _M), (2, _m), (4, _m), (5, _M), (7, _M), (9, _m), (11, _m)},
+    "minor": {(0, _m), (2, _m), (3, _M), (5, _m), (7, _m), (7, _M), (8, _M), (10, _M)},
+}
+DOMINANT = {"7", "9", "13", "7b9", "7#9", "7#11", "7#5", "7b5"}
+
+
+def _contains(seq, pat, loop):
+    """True when pat occurs in seq; with loop, the end of seq runs on into its start."""
+    if len(seq) < len(pat):
+        return False
+    s = seq + seq[:len(pat) - 1] if loop else seq
+    return any(s[i:i + len(pat)] == pat for i in range(len(s) - len(pat) + 1))
+
+
+def _longest_run(flags):
+    best = cur = 0
+    for f in flags:
+        cur = cur + 1 if f else 0
+        best = max(best, cur)
+    return best
+
+
+def harmony_tags(named, key, bars, nbars):
+    """Tags read from the chord sequence: named progressions, borrowed colour, bass motion."""
+    if not named or not key:
+        return []
+    tonic, mode = key[0], key[1]
+    tags = []
+    seq, ch = [], []          # consecutive repeats of the same chord function folded together
+    for c in named:
+        if c["family"] in ("sus", "power"):
+            q = None          # no third: fits either quality
+        else:
+            q = _m if c["minor"] else _M
+        d = ((c["root"] - tonic) % 12, q)
+        if not seq or seq[-1] != d:
+            seq.append(d)
+            ch.append(c)
+    if len(seq) > 1 and seq[0] == seq[-1]:
+        loop, lch = seq[:-1], ch[:-1]
+    else:
+        loop, lch = seq, ch
+    have = set(seq)
+
+    for name, pmode, pat in PROGRESSIONS:
+        # only these two keep their name whichever chord the loop starts on
+        if pmode == mode and name not in tags and \
+                _contains(loop, pat, name in ("axis progression", "ii-V-I")):
+            tags.append(name)
+    if mode == "major" and have == {(0, _M), (5, _M), (7, _M)}:
+        tags.append("I-IV-V")
+
+    # twelve-bar blues: the chord sounding at the top of each bar
+    if nbars >= 12 and nbars % 12 == 0:
+        degs = []
+        for b in range(12):
+            t = bars[b]
+            hit = next((c for c in named if c["t0"] <= t < c["t1"]), None) or \
+                next((c for c in named if t <= c["t0"] < bars[b + 1]), None)
+            degs.append(None if hit is None else (hit["root"] - tonic) % 12)
+        allowed = [(0,), (0, 5), (0,), (0, 7), (5,), (5, 6), (0,), (0, 9), (7, 2, 8), (5, 7), (0,), (0, 7)]
+        if all(d in a for d, a in zip(degs, allowed)):
+            tags.append("12-bar blues")
+
+    roots = [d[0] for d in loop]
+    if len(roots) >= 4:
+        if _longest_run([(b - a) % 12 == 5 for a, b in zip(roots, roots[1:])]) >= 3:
+            tags.append("circle of fifths")
+        elif mode == "major" and _contains(roots, [0, 9, 2, 7], True):
+            tags.append("turnaround")
+
+    bass = [c["bass"] for c in lch]
+    if _longest_run([(a - b) % 12 in (1, 2) for a, b in zip(bass, bass[1:])]) >= 2:
+        tags.append("descending bass")
+    if _longest_run([(b - a) % 12 in (1, 2) for a, b in zip(bass, bass[1:])]) >= 2:
+        tags.append("ascending bass")
+    # three or more different chords in a row over one bass note
+    if _longest_run([a["bass"] == b["bass"] for a, b in zip(named, named[1:])]) >= 2:
+        tags.append("pedal bass")
+
+    after = list(zip(zip(seq, ch), seq[1:] + seq[:1]))
+    plain = [(d, nxt) for (d, c), nxt in after if c["qid"] not in DOMINANT and c["family"] != "aug"]
+    if mode == "major":
+        if have & {(3, _M), (8, _M), (5, _m)}:
+            tags.append("borrowed chords")
+        elif (10, _M) in have:
+            tags.append("mixolydian colour")
+        if any(d == (2, _M) and nxt[0] != 7 for d, nxt in plain) or \
+                any(d[0] == 0 and c["qid"] == "maj7#11" for d, c in zip(seq, ch)):
+            tags.append("lydian colour")
+    else:
+        if (5, _M) in have:
+            tags.append("dorian colour")
+        if (7, _M) in have:
+            tags.append("harmonic minor")
+        if seq[-1] == (0, _M):
+            tags.append("picardy third")
+    flat2 = [nxt[0] for d, nxt in plain if d[0] == 1 and d[1] != _m]
+    if 7 in flat2:
+        tags.append("Neapolitan")
+    if any(n != 7 for n in flat2):
+        tags.append("phrygian colour")
+
+    ring = list(zip(seq, ch)) + [(seq[0], ch[0])]
+    for (d, c), (nd, _) in zip(ring, ring[1:]):
+        if d[1] != _M or nd[0] != (d[0] + 5) % 12:
+            if c["qid"] in DOMINANT and d[0] == 1 and nd[0] == 0 and "tritone substitution" not in tags:
+                tags.append("tritone substitution")
+            continue
+        if d not in DIATONIC[mode] and d[0] != 7 and "secondary dominants" not in tags:
+            tags.append("secondary dominants")
+
+    last = seq[-1]
+    if last[0] == 0:
+        tags.append("ends on tonic")
+    elif last[0] == 7 and last[1] != _m:
+        tags.append("ends on dominant")
+
+    rate = len(named) / float(max(1, nbars))
+    if rate <= 0.5:
+        tags.append("slow harmony")
+    elif rate >= 2:
+        tags.append("busy harmony")
+    return tags
+
+
+def texture_tags(pitched, div):
+    """Tags read from how the notes are played: timing, dynamics, register, voicing."""
+    if len(pitched) < 4:
+        return []
+    tags = []
+    tol = max(1, div // 120)
+
+    def off(t, unit):
+        r = t % unit
+        return min(r, unit - r) > tol
+
+    groups = {}
+    for n in pitched:
+        groups.setdefault(n[0], []).append(n)
+    total = float(len(pitched))
+
+    loose = sum(1 for n in pitched if off(n[0], div / 4.0) and off(n[0], div / 6.0)) / total
+    tags.append("quantised" if loose < 0.02 else "humanised timing")
+    if loose < 0.02:
+        trip = sum(1 for n in pitched if off(n[0], div / 4.0)) / total
+        if trip >= 0.15:
+            tags.append("triplets")
+        # an off-beat attack with nothing struck on the beat that follows it
+        beats = {int(round(t / float(div))) for t in groups if not off(t, div)}
+        synco = sum(len(g) for t, g in groups.items()
+                    if off(t, div) and int(t // div) + 1 not in beats) / total
+        if synco >= 0.2:
+            tags.append("syncopated")
+
+    vels = [n[3] for n in pitched]
+    mean = sum(vels) / total
+    sd = math.sqrt(sum((v - mean) ** 2 for v in vels) / total)
+    if sd < 0.5:
+        tags.append("fixed velocity")
+    elif sd >= 12:
+        tags.append("dynamic")
+
+    weight = sum(n[1] - n[0] for n in pitched) or 1
+    centre = sum(n[2] * (n[1] - n[0]) for n in pitched) / float(weight)
+    if centre < 50:
+        tags.append("low register")
+    elif centre > 70:
+        tags.append("high register")
+
+    spans = sorted(max(x[2] for x in g) - min(x[2] for x in g) for g in groups.values() if len(g) >= 3)
+    if len(spans) >= 2:
+        mid = spans[len(spans) // 2]
+        if mid <= 12:
+            tags.append("close voicings")
+        elif mid >= 24:
+            tags.append("wide voicings")
+    return tags
 
 
 # ----------------------------------------------------------------------------
@@ -527,6 +726,8 @@ def analyse(path, detail=False, rel=None):
         auto.append("block chords" if block else "melodic")
     elif pitched:
         auto.append("melodic")
+    auto += harmony_tags(named, key, bars, nbars)
+    auto += texture_tags(pitched, div)
     if drums:
         auto.append("drums")
     if not notes:

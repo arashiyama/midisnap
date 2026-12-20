@@ -8,8 +8,9 @@ tag it so you can find it again.
 
 - **See it:** piano roll with the chord names and Roman numerals underneath.
 - **Hear it:** plays the first few bars through a built-in synth. No plug-ins or sound fonts.
-- **Analyse it:** key, tempo, time signature, length, range, chord progression, and
-  detected labels such as `7th chords`, `diatonic` or `2-chord vamp`.
+- **Analyse it:** key, tempo, time signature, length, range and chord progression.
+- **Auto-tag it:** every file is labelled with what it finds, from `7th chords` and
+  `2-chord vamp` to `12-bar blues`, `Andalusian cadence` and `syncopated`.
 - **Tag it:** your own tags, favourites and a free-text note per file, with bulk tagging
   and CSV export.
 - **Animate it:** turn a file's block chords into an ostinato or arpeggio, hear it straight
@@ -51,6 +52,27 @@ It remembers the last folder in `~/.midisnap-library`.
 
 Clicking the piano roll plays from that point. Search matches file names, chords, Roman
 numerals, keys, detected labels, your tags and your notes; every word must match.
+
+## Auto-tagging
+
+Every file gets a set of detected tags when the library is scanned. They are worked out
+from the notes each time, never written to your tags file, so they improve when the
+analyser does. The tag menu in the header filters the list by any one of them (or by one
+of your own tags) and shows how many files carry it. Clicking a detected tag on a file
+does the same; double-clicking copies it into your own tags.
+
+| Group | Tags |
+|---|---|
+| Basics | key, `major` / `minor`, `diatonic` / `chromatic`, tempo and `slow` / `mid-tempo` / `fast`, time signature, length |
+| Chord types | `triads`, `7th chords`, `6th chords`, `add9`, `extended chords`, `altered chords`, `sus chords`, `diminished`, `augmented`, `power chords`, `slash chords` |
+| Named progressions | `axis progression` (I-V-vi-IV and its rotations), `doo-wop changes` (I-vi-IV-V), `Pachelbel`, `royal road` (IV-V-iii-vi), `Andalusian cadence`, `aeolian vamp` (i-VII-VI-VII), `ii-V-I`, `I-IV-V`, `turnaround` (I-vi-ii-V), `12-bar blues`, `circle of fifths` |
+| Harmonic colour | `borrowed chords`, `mixolydian colour`, `lydian colour`, `dorian colour`, `phrygian colour`, `Neapolitan`, `harmonic minor`, `picardy third`, `secondary dominants`, `tritone substitution` |
+| Bass and shape | `descending bass`, `ascending bass`, `pedal bass`, `ends on tonic`, `ends on dominant`, `slow harmony`, `busy harmony`, `2-chord vamp`, `block chords` / `melodic` |
+| Playing | `quantised` / `humanised timing`, `triplets`, `syncopated`, `fixed velocity` / `dynamic`, `low register` / `high register`, `close voicings` / `wide voicings` |
+
+The harmonic tags depend on the detected key: a loop read in the relative key gets the
+tags of that key. There are no mood tags such as "dark" or "uplifting", because nothing
+in the notes settles them; tag those yourself.
 
 ## Ostinato generator
 

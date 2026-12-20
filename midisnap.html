@@ -70,6 +70,7 @@ textarea{width:100%;min-height:60px;resize:vertical}
 .ost .lbl{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);font-weight:600;margin-right:2px}
 .ost.on{border-color:#6a5220}
 .ost select{max-width:150px}
+#tagf{max-width:170px}
 .ost select:disabled,.ost button:disabled,.ost input:disabled{opacity:.45;cursor:default}
 .help{color:var(--dim);font-size:12px;margin-top:22px}
 .help kbd{font:11px ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--text)}
@@ -85,6 +86,7 @@ textarea{width:100%;min-height:60px;resize:vertical}
   <input id="q" type="search" placeholder="Search name, chords, key, tags…  ( / )" autocomplete="off">
   <select id="pack" title="Pack"></select>
   <select id="key" title="Key"></select>
+  <select id="tagf" title="Tag: yours or detected"></select>
   <label class="chk"><input type="checkbox" id="untagged"> untagged</label>
   <label class="chk"><input type="checkbox" id="favonly"> ★ only</label>
   <span id="count"></span>
@@ -125,12 +127,23 @@ function rebuildMeta() {
   const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   S.quick = sorted.slice(0, 9).map(e => e[0]);
   $("alltags").innerHTML = sorted.map(e => `<option value="${esc(e[0])}">`).join("");
+  // the tag filter: your tags, then detected ones (leaving out per-file facts such as "92 bpm")
+  const auto = new Map();
+  for (const f of S.lib) for (const t of f.auto) if (t !== f.key && !/^\d+ (bpm|bars?|chords?)$/.test(t)) auto.set(t, (auto.get(t) || 0) + 1);
+  const opt = (v, n) => `<option value="${esc(v)}">${esc(v.slice(2))} (${n})</option>`;
+  const was = $("tagf").value;
+  $("tagf").innerHTML = `<option value="">Any tag</option>` +
+    (sorted.length ? `<optgroup label="Your tags">${sorted.map(e => opt("u:" + e[0], e[1])).join("")}</optgroup>` : "") +
+    `<optgroup label="Detected">${[...auto.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(e => opt("a:" + e[0], e[1])).join("")}</optgroup>`;
+  $("tagf").value = was;
+  if ($("tagf").value !== was) $("tagf").value = "";
 }
 function applyFilter(keepSel) {
   const toks = $("q").value.toLowerCase().split(/\s+/).filter(Boolean);
   const pack = $("pack").value, key = $("key").value, un = $("untagged").checked, fav = $("favonly").checked;
+  const tf = $("tagf").value, tag = tf.slice(2), mine = tf[0] === "u";
   const cur = S.sel >= 0 ? S.view[S.sel] : null;
-  S.view = S.lib.filter(f => (!pack || f.pack === pack) && (!key || f.key === key) && (!un || !f.tags.length) && (!fav || f.fav) && toks.every(t => f._hay.includes(t)));
+  S.view = S.lib.filter(f => (!pack || f.pack === pack) && (!key || f.key === key) && (!tf || (mine ? f.tags : f.auto).includes(tag)) && (!un || !f.tags.length) && (!fav || f.fav) && toks.every(t => f._hay.includes(t)));
   $("count").textContent = S.view.length === S.lib.length ? `${S.lib.length} files` : `${S.view.length} of ${S.lib.length}`;
   $("spacer").style.height = S.view.length * ROW + "px";
   S.sel = keepSel && cur ? S.view.indexOf(cur) : -1;
@@ -224,7 +237,7 @@ function renderPanel() {
     <h3>Progression</h3>
     <div>${d.chordlist.length ? esc(d.chordlist.map(c => c.name).join("  –  ")) : "<span class='path'>No chords found (melody or drums only).</span>"}</div>
     <div class="path" style="font-size:13px">${esc(d.chordlist.map(c => c.roman).filter(Boolean).join(" – "))}</div>
-    <h3>Detected <span style="text-transform:none;letter-spacing:0">(click to search · double-click to keep as your tag)</span></h3>
+    <h3>Detected <span style="text-transform:none;letter-spacing:0">(click to filter · double-click to keep as your tag)</span></h3>
     <div class="chips" id="autochips">${d.auto.map(t => `<span class="chip auto" data-t="${esc(t)}">${esc(t)}</span>`).join("")}</div>
     <h3>Your tags</h3>
     <div class="chips" id="mine"></div>
@@ -262,7 +275,12 @@ function renderPanel() {
   $("fav").onclick = toggleFav;
   $("note").onchange = e => { f.note = e.target.value; save(); };
   $("roll").onclick = e => { const r = e.target.getBoundingClientRect(); play(Math.max(0, (e.clientX - r.left) / r.width * rollSpan()), S.d.dur); };
-  $("autochips").onclick = e => { const t = e.target.closest(".chip"); if (t) { $("q").value = t.dataset.t.toLowerCase(); applyFilter(true); } };
+  $("autochips").onclick = e => {
+    const t = e.target.closest(".chip"); if (!t) return;
+    $("tagf").value = "a:" + t.dataset.t;
+    if ($("tagf").value) $("q").value = ""; else $("q").value = t.dataset.t.toLowerCase();
+    applyFilter(true);
+  };
   $("autochips").ondblclick = e => { const t = e.target.closest(".chip"); if (t) addTag(t.dataset.t); };
 }
 function renderTags() {
@@ -563,7 +581,7 @@ function stop() {
 /* ---------- events ---------- */
 $("list").addEventListener("scroll", renderRows);
 $("rows").addEventListener("click", e => { const r = e.target.closest(".row"); if (r) select(+r.dataset.i); });
-for (const id of ["q", "pack", "key", "untagged", "favonly"]) $(id).addEventListener(id === "q" ? "input" : "change", () => applyFilter(true));
+for (const id of ["q", "pack", "key", "tagf", "untagged", "favonly"]) $(id).addEventListener(id === "q" ? "input" : "change", () => applyFilter(true));
 window.addEventListener("resize", () => { renderRows(); drawRoll(); });
 $("bulk").onclick = async () => {
   if (!S.view.length) return;
